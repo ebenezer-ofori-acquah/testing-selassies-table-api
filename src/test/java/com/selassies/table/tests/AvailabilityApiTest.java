@@ -1,103 +1,66 @@
 package com.selassies.table.tests;
 
-import com.selassies.table.config.TestConfig;
 import com.selassies.table.config.SanitizedAllureAttachmentExtension;
-import com.selassies.table.config.SanitizedAllureExchangeFilter;
 import com.selassies.table.data.TableRequestBody;
-import io.restassured.RestAssured;
 import io.restassured.response.Response;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
-import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import static com.selassies.table.tests.ApiAssertions.assertErrorResponse;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.empty;
-import static org.hamcrest.Matchers.emptyString;
 import static org.hamcrest.Matchers.equalTo;
-import static org.hamcrest.Matchers.hasItem;
-import static org.hamcrest.Matchers.not;
-import static org.hamcrest.Matchers.notNullValue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @ExtendWith(SanitizedAllureAttachmentExtension.class)
-class AvailabilityApiTest {
-
-    private final List<Long> createdTableIds = new ArrayList<>();
-    private final List<Long> createdReservationIds = new ArrayList<>();
-
-    @BeforeAll
-    static void configureRestAssured() {
-        RestAssured.baseURI = TestConfig.apiBaseUrl();
-        RestAssured.filters(new SanitizedAllureExchangeFilter());
-    }
-
-    @AfterEach
-    void cleanUpCreatedResources() {
-        createdReservationIds.forEach(reservationId ->
-                given()
-                        .when()
-                        .delete("/api/reservations/{id}", reservationId)
-                        .then()
-                        .statusCode(org.hamcrest.Matchers.anyOf(
-                                org.hamcrest.Matchers.is(204), org.hamcrest.Matchers.is(404))));
-        createdReservationIds.clear();
-
-        createdTableIds.forEach(tableId ->
-                given()
-                        .when()
-                        .delete("/api/tables/{id}", tableId)
-                        .then()
-                        .statusCode(org.hamcrest.Matchers.anyOf(
-                                org.hamcrest.Matchers.is(204), org.hamcrest.Matchers.is(404))));
-        createdTableIds.clear();
-    }
+class AvailabilityApiTest extends ApiTestSupport {
 
     @Test
     void returnsSuitableTablesForAnUnoccupiedSlot() {
         long tableId = createAndTrackTable(6);
 
-        given()
+        Response response = given()
                 .queryParam("date", bookingDate().toString())
-                .queryParam("time", "19:15:00")
+                .queryParam("time", DEFAULT_TIME)
                 .queryParam("partySize", 4)
                 .when()
-                .get("/api/availability")
-                .then()
-                .statusCode(200)
-                .contentType("application/json")
-                .body("id", hasItem((int) tableId))
+                .get("/api/availability");
+        response.then().statusCode(200).contentType("application/json")
                 .body("find { it.id == " + tableId + " }.seats", equalTo(6));
+        List<Long> availableTableIds = response.jsonPath().getList("id", Long.class);
+        assertTrue(availableTableIds.contains(tableId));
     }
 
     @Test
     void excludesATableWithAnActiveReservationAtTheRequestedSlot() {
         long tableId = createAndTrackTable(4);
-        long reservationId = createReservation(tableId, bookingDate(), 2);
-        createdReservationIds.add(reservationId);
+        createAndTrackReservation(tableId, bookingDate(), DEFAULT_TIME, 2);
 
-        given()
+        List<Long> availableTableIds = given()
                 .queryParam("date", bookingDate().toString())
-                .queryParam("time", "19:15:00")
+                .queryParam("time", DEFAULT_TIME)
                 .queryParam("partySize", 2)
                 .when()
                 .get("/api/availability")
                 .then()
                 .statusCode(200)
                 .contentType("application/json")
-                .body("id", not(hasItem((int) tableId)));
+                .extract()
+                .jsonPath()
+                .getList("id", Long.class);
+        assertFalse(availableTableIds.contains(tableId));
     }
 
     @Test
     void returnsAnEmptyArrayWhenNoTableCanFitTheParty() {
         given()
                 .queryParam("date", bookingDate().toString())
-                .queryParam("time", "19:15:00")
-                .queryParam("partySize", Integer.MAX_VALUE)
+                .queryParam("time", DEFAULT_TIME)
+                .queryParam("partySize", 1000)
                 .when()
                 .get("/api/availability")
                 .then()
@@ -135,27 +98,7 @@ class AvailabilityApiTest {
                 .extract()
                 .jsonPath()
                 .getLong("id");
-        createdTableIds.add(tableId);
-        return tableId;
-    }
-
-    private long createReservation(long tableId, LocalDate date, int partySize) {
-        String requestBody = """
-                {"tableId":%d,"date":"%s","time":"19:15:00","partySize":%d,
-                 "guestName":"Availability Test Guest","phone":"0244000111"}
-                """.formatted(tableId, date, partySize);
-
-        return given()
-                .contentType("application/json")
-                .header("Idempotency-Key", UUID.randomUUID().toString())
-                .body(requestBody)
-                .when()
-                .post("/api/reservations")
-                .then()
-                .statusCode(201)
-                .extract()
-                .jsonPath()
-                .getLong("id");
+        return trackTable(tableId);
     }
 
     private static void assertInvalidAvailabilityQuery(
@@ -167,18 +110,6 @@ class AvailabilityApiTest {
                 .when()
                 .get("/api/availability");
 
-        response.then()
-                .statusCode(400)
-                .contentType("application/json")
-                .body("timestamp", notNullValue())
-                .body("status", equalTo(400))
-                .body("error", not(emptyString()))
-                .body("message", not(emptyString()))
-                .body("fields", notNullValue())
-                .body("fields." + expectedField, notNullValue());
-    }
-
-    private static LocalDate bookingDate() {
-        return LocalDate.now().plusDays(5);
+        assertErrorResponse(response, 400, expectedField);
     }
 }

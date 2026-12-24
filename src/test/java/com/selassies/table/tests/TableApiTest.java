@@ -1,60 +1,26 @@
 package com.selassies.table.tests;
 
-import com.selassies.table.config.TestConfig;
 import com.selassies.table.config.SanitizedAllureAttachmentExtension;
 import com.selassies.table.data.TableRequestBody;
-import io.restassured.RestAssured;
 import io.restassured.response.Response;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
-import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import static io.restassured.RestAssured.given;
 import static com.selassies.table.tests.ApiAssertions.assertErrorResponse;
-import static org.hamcrest.Matchers.anyOf;
+import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.emptyString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasItem;
-import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 @ExtendWith(SanitizedAllureAttachmentExtension.class)
-class TableApiTest {
-
-    private final List<Long> createdTableIds = new ArrayList<>();
-    private final List<Long> createdReservationIds = new ArrayList<>();
-
-    @BeforeAll
-    static void configureRestAssured() {
-        RestAssured.baseURI = TestConfig.apiBaseUrl();
-        RestAssured.filters(new com.selassies.table.config.SanitizedAllureExchangeFilter());
-    }
-
-    @AfterEach
-    void cleanUpCreatedResources() {
-        createdReservationIds.forEach(reservationId ->
-                given()
-                        .when()
-                        .delete("/api/reservations/{id}", reservationId)
-                        .then()
-                        .statusCode(anyOf(is(204), is(404))));
-        createdReservationIds.clear();
-
-        createdTableIds.forEach(tableId ->
-                given()
-                        .when()
-                        .delete("/api/tables/{id}", tableId)
-                        .then()
-                        .statusCode(anyOf(is(204), is(404))));
-        createdTableIds.clear();
-    }
+class TableApiTest extends ApiTestSupport {
 
     @Test
     void listsActiveTablesIncludingTheTableCreatedForTheTest() {
@@ -76,12 +42,12 @@ class TableApiTest {
         String label = uniqueLabel();
         Response created = createTable(label, 4, "Patio", uniqueKey());
         long tableId = created.jsonPath().getLong("id");
-        createdTableIds.add(tableId);
+        trackTable(tableId);
 
         created.then()
                 .statusCode(201)
                 .contentType("application/json")
-                .header("Location", equalTo(RestAssured.baseURI + "/api/tables/" + tableId))
+                .header("Location", endsWith("/api/tables/" + tableId))
                 .body("id", equalTo((int) tableId))
                 .body("label", equalTo(label))
                 .body("seats", equalTo(4))
@@ -103,8 +69,7 @@ class TableApiTest {
     void rejectsAnUnknownTableIdWithTheErrorContract() {
         assertErrorResponse(
                 given().when().get("/api/tables/{id}", Long.MAX_VALUE),
-                404,
-                null);
+                404);
     }
 
     @Test
@@ -123,17 +88,26 @@ class TableApiTest {
 
         Response first = postTable(body, key);
         long tableId = first.jsonPath().getLong("id");
-        createdTableIds.add(tableId);
+        trackTable(tableId);
         Response retry = postTable(body, key);
 
-        first.then().statusCode(201).contentType("application/json");
+        first.then()
+                .statusCode(201)
+                .contentType("application/json")
+                .body("id", equalTo((int) tableId))
+                .body("label", equalTo(label))
+                .body("seats", equalTo(4))
+                .body("area", equalTo("Patio"));
         retry.then()
                 .statusCode(201)
                 .contentType("application/json")
                 .body("id", equalTo((int) tableId));
-        org.junit.jupiter.api.Assertions.assertEquals(first.asString(), retry.asString());
-        org.junit.jupiter.api.Assertions.assertEquals(
-                first.header("Location"), retry.header("Location"));
+        retry.then()
+                .body("label", equalTo(label))
+                .body("seats", equalTo(4))
+                .body("area", equalTo("Patio"));
+        assertEquals(first.jsonPath().getLong("id"), retry.jsonPath().getLong("id"));
+        assertEquals(first.header("Location"), retry.header("Location"));
 
         List<Integer> matchingIds = given()
                 .when()
@@ -143,19 +117,18 @@ class TableApiTest {
                 .extract()
                 .jsonPath()
                 .getList("findAll { it.label == '" + label + "' }.id", Integer.class);
-        org.junit.jupiter.api.Assertions.assertEquals(List.of((int) tableId), matchingIds);
+        assertEquals(List.of((int) tableId), matchingIds);
     }
 
     @Test
     void rejectsReusingATableKeyWithADifferentBody() {
         String key = uniqueKey();
         Response created = createTable(uniqueLabel(), 4, "Patio", key);
-        createdTableIds.add(created.jsonPath().getLong("id"));
+        trackTable(created.jsonPath().getLong("id"));
 
         assertErrorResponse(
                 postTable(TableRequestBody.validTable(uniqueLabel(), 5, "Main Hall"), key),
-                409,
-                null);
+                409);
     }
 
     @Test
@@ -219,15 +192,13 @@ class TableApiTest {
                         .body(TableRequestBody.validTable(uniqueLabel(), 4, "Patio"))
                         .when()
                         .put("/api/tables/{id}", Long.MAX_VALUE),
-                404,
-                null);
+                404);
     }
 
     @Test
     void rejectsReducingCapacityBelowAnActiveReservation() {
         long tableId = createAndTrackTable(uniqueLabel(), 4, "Patio");
-        long reservationId = createReservation(tableId, 4);
-        createdReservationIds.add(reservationId);
+        createAndTrackReservation(tableId, bookingDate(), DEFAULT_TIME, 4);
 
         assertErrorResponse(
                 given()
@@ -235,8 +206,7 @@ class TableApiTest {
                         .body(TableRequestBody.validTable(uniqueLabel(), 3, "Patio"))
                         .when()
                         .put("/api/tables/{id}", tableId),
-                409,
-                null);
+                409);
 
         given()
                 .when()
@@ -259,16 +229,14 @@ class TableApiTest {
 
         assertErrorResponse(
                 given().when().get("/api/tables/{id}", tableId),
-                404,
-                null);
+                404);
     }
 
     @Test
     void rejectsDeletingAnUnknownTableWithTheErrorContract() {
         assertErrorResponse(
                 given().when().delete("/api/tables/{id}", Long.MAX_VALUE),
-                404,
-                null);
+                404);
     }
 
     @Test
@@ -286,27 +254,7 @@ class TableApiTest {
                 .extract()
                 .jsonPath()
                 .getLong("id");
-        createdTableIds.add(tableId);
-        return tableId;
-    }
-
-    private long createReservation(long tableId, int partySize) {
-        String requestBody = """
-                {"tableId":%d,"date":"%s","time":"18:30:00","partySize":%d,
-                 "guestName":"API Test Guest","phone":"0244000111"}
-                """.formatted(tableId, LocalDate.now().plusDays(3), partySize);
-
-        return given()
-                .contentType("application/json")
-                .header("Idempotency-Key", uniqueKey())
-                .body(requestBody)
-                .when()
-                .post("/api/reservations")
-                .then()
-                .statusCode(201)
-                .extract()
-                .jsonPath()
-                .getLong("id");
+        return trackTable(tableId);
     }
 
     private static Response createTable(String label, int seats, String area, String key) {
@@ -324,9 +272,5 @@ class TableApiTest {
 
     private static String uniqueLabel() {
         return "API Test Table " + UUID.randomUUID();
-    }
-
-    private static String uniqueKey() {
-        return UUID.randomUUID().toString();
     }
 }

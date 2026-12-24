@@ -20,12 +20,10 @@ public final class SanitizedAllureAttachmentExtension
     public void handleTestExecutionException(
             ExtensionContext context, Throwable cause) throws Throwable {
         List<String> exchanges = SanitizedExchangeRecorder.drain();
-        if (!exchanges.isEmpty()) {
-            Allure.attachment(
-                    "Sanitized HTTP exchanges",
-                    "text/plain",
-                    String.join("\n\n--------------------\n\n", exchanges));
-        }
+        String attachment = exchanges.isEmpty()
+                ? "The test failed before recording an HTTP exchange."
+                : String.join("\n\n--------------------\n\n", exchanges);
+        Allure.attachment("Sanitized HTTP exchanges", "text/plain", attachment);
         throw cause;
     }
 

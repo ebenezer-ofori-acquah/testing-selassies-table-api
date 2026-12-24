@@ -4,9 +4,9 @@ This Maven project uses REST Assured and JUnit 5 to test the running Selassie's 
 
 ## Current status
 
-The local suite has 48 tests covering table operations, availability, reservation CRUD, retry safety, and reservation conflicts. The most recent full run completed with 48 tests passing. Maven writes Allure result files; report generation is a separate CLI step.
+The local suite has 48 tests covering table operations, availability, reservation CRUD, retry safety, and reservation conflicts. A fresh `mvn --batch-mode clean verify` run completed with all 48 tests passing. Maven writes Allure result files; report generation is a separate CLI step.
 
-The Docker image builds and runs the 48-test suite successfully against the local API. The GitHub Actions workflow is configured but has not yet run against the API repository.
+The Docker image builds and runs the 48-test suite successfully against the local API. GitHub Actions passed on `main` before GitHub Pages deployment was added. The Pages deployment needs a `main` run after selecting GitHub Actions as the Pages source.
 
 ## API coverage
 
@@ -77,7 +77,7 @@ Configure the following in the test repository's **Settings → Secrets and vari
 | `API_TEST_DB_PASSWORD` | Repository secret | Password for the temporary CI PostgreSQL service |
 | `API_REPOSITORY_TOKEN` | Optional repository secret | Read-only token if the API repository is private and the workflow token cannot read it |
 
-Before the first Pages deployment, select **Settings → Pages → Build and deployment → Source → GitHub Actions**. The test workflow passed on `main` before Pages deployment was added; the Pages deployment itself needs its first `main` run to verify the published URL and report artifact. GitHub displays the published URL in the `github-pages` environment for that workflow run. Review the report contents before sharing the URL; Pages visibility depends on the repository's plan and settings.
+Select **Settings → Pages → Build and deployment → Source → GitHub Actions**. After that setting is saved, push or rerun a workflow on `main` to verify the Pages artifact and deployment. GitHub displays the published URL in the `github-pages` environment for that run; add the confirmed URL here after the deployment succeeds. Review the report contents before sharing the URL; Pages visibility depends on the repository's plan and settings.
 
 ## One improvement beyond the brief
 
@@ -85,7 +85,7 @@ Before the first Pages deployment, select **Settings → Pages → Build and dep
 
 The brief asks for a readable pass/fail report, but a status alone often does not explain why an API test failed. When a test method fails, the REST Assured filter records its HTTP exchange and the JUnit extension attaches that exchange to the Allure result. The attachment includes the route, request content type and body, response status, selected response headers, and response body. Before attaching it, the filter replaces `guestName` and `phone` values with `[REDACTED]`.
 
-This gives the maintainer concrete evidence for diagnosing a failed request while reducing the chance that guest contact details appear in a report shared with the team. It improves investigation of booking failures without changing the API or its behavior. The attachment path still needs a controlled failing-test run to verify the result end to end.
+This gives the maintainer concrete evidence for diagnosing a failed request while reducing the chance that guest contact details appear in a report shared with the team. It improves investigation of booking failures without changing the API or its behavior. Guest name, phone, and email values are redacted. A controlled failure with no HTTP exchange also produces a short context attachment; this path has been verified locally.
 
 ## Test note and limitations
 

@@ -43,7 +43,7 @@ public final class SanitizedAllureExchangeFilter implements Filter {
 
     private static String sanitize(String body) {
         return body.replaceAll(
-                        "(?i)(\"(?:guestName|phone)\"\\s*:\\s*\")[^\"]*(\")",
+                        "(?i)(\"(?:guestName|phone|email)\"\\s*:\\s*\")[^\"]*(\")",
                         "$1[REDACTED]$2")
                 .replaceAll("(?i)(Authorization\\s*:\\s*)[^\\r\\n]+", "$1[REDACTED]");
     }

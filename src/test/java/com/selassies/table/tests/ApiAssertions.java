@@ -2,6 +2,7 @@ package com.selassies.table.tests;
 
 import io.restassured.response.Response;
 
+import java.util.Arrays;
 import java.util.Map;
 
 import static org.hamcrest.Matchers.emptyString;
@@ -15,7 +16,8 @@ final class ApiAssertions {
     private ApiAssertions() {
     }
 
-    static void assertErrorResponse(Response response, int expectedStatus, String expectedField) {
+    static void assertErrorResponse(
+            Response response, int expectedStatus, String... expectedFields) {
         response.then()
                 .statusCode(expectedStatus)
                 .contentType("application/json")
@@ -25,9 +27,10 @@ final class ApiAssertions {
                 .body("message", not(emptyString()))
                 .body("fields", notNullValue());
 
-        if (expectedField != null) {
+        if (expectedFields.length > 0) {
             Map<String, Object> fields = response.jsonPath().getMap("fields");
-            assertTrue(fields.containsKey(expectedField), "Expected error field " + expectedField);
+            assertTrue(fields.keySet().containsAll(Arrays.asList(expectedFields)),
+                    "Expected error fields " + Arrays.toString(expectedFields));
         }
     }
 }
