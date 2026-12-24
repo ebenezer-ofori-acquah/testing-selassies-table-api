@@ -1,0 +1,5 @@
+{
+  "label": "${label}",
+  "seats": "${seats}",
+  "area": "${area}"
+}
