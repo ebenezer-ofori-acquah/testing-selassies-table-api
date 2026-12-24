@@ -11,6 +11,8 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      pages_artifact_uploaded: ${{ steps.pages_artifact.outcome == 'success' }}
     services:
       postgres:
         image: postgres:17
@@ -103,11 +105,14 @@ jobs:
         run: mvn --batch-mode clean test
 
       - name: Generate Allure report
+        id: allure_report
         if: always()
         run: |
           if [ -d target/allure-results ] && [ -n "$(find target/allure-results -type f -print -quit)" ]; then
             allure generate target/allure-results --output target/allure-report --clean
+            echo "ready=true" >> "$GITHUB_OUTPUT"
           else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
             echo "No Allure results were produced."
           fi
 
@@ -123,3 +128,27 @@ jobs:
             ${{ runner.temp }}/api.log
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Upload Allure report for GitHub Pages
+        id: pages_artifact
+        if: always() && github.ref == 'refs/heads/main' && steps.allure_report.outputs.ready == 'true'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: target/allure-report/
+          retention-days: 1
+
+  deploy-report:
+    name: Deploy Allure report to GitHub Pages
+    needs: verify
+    if: always() && github.ref == 'refs/heads/main' && needs.verify.outputs.pages_artifact_uploaded == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy Allure report
+        id: deployment
+        uses: actions/deploy-pages@v5
