@@ -14,7 +14,7 @@ public final class TableTestData {
     public static String validTable(String label, int seats, String area) {
         return TABLE_TEMPLATE
                 .replace("${label}", label)
-                .replace("${seats}", Integer.toString(seats))
+                .replace("\"seats\": 1", "\"seats\": " + seats)
                 .replace("${area}", area);
     }
 
