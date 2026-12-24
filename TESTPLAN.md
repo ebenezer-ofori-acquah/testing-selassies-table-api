@@ -1,4 +1,4 @@
-# Selassie's Table API test plan
+# TestPlan.md
 
 ## Test scope
 
