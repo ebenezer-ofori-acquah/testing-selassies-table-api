@@ -207,9 +207,9 @@ The Docker image contains the test project and runs `mvn verify` against an API 
 
 The GitHub Actions workflow is configured to run on every push. It checks out the API repository specified by the `API_REPOSITORY` Actions variable, starts a temporary PostgreSQL service, initializes it from `db/schema.sql`, starts the API, waits for readiness, and runs the REST Assured suite. It then installs the pinned Allure CLI with Node and generates the HTML report in a separate step. The `API_TEST_DB_PASSWORD` secret supplies the service password. A private API repository may also require `API_REPOSITORY_TOKEN`.
 
-The workflow generates the Allure report and uploads it with Surefire results even after test failures. The Maven test step remains a failing step on a test failure. The workflow has not yet been verified by a real push.
+The workflow generates the Allure report and uploads it with Surefire results even after test failures. On `main`, it also uploads the complete report directory as a GitHub Pages artifact and deploys it to the `github-pages` environment when that artifact is available. The Maven test step remains failed on a test failure, even if the report is deployed. Pages deployment is limited to `main` so feature-branch runs do not replace the published report. The test workflow passed before Pages was added; the Pages deployment still needs its first `main` run.
 
-`mvn --batch-mode clean verify` completed with 48 tests passing, no failures, and no errors. Maven writes Allure result files only. The separate Allure CLI report generation and Docker container execution have both been verified. The test-failure attachment path and GitHub Actions workflow still need controlled verification.
+`mvn --batch-mode clean verify` completed with 48 tests passing, no failures, and no errors. Maven writes Allure result files only. The separate Allure CLI report generation and Docker container execution have both been verified. The test-failure attachment path and the new Pages deployment still need controlled verification.
 
 ## Test note
 

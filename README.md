@@ -66,7 +66,7 @@ The container removes previous Allure result files from the mounted `target` dir
 
 ## GitHub Actions
 
-`.github/workflows/api-tests.yml` runs on every push and can also be started manually. It checks out this test project and the API project, starts a temporary PostgreSQL service, applies the API's `db/schema.sql`, starts the API, waits for `/v3/api-docs`, and runs the tests. A separate step installs the pinned Allure CLI, generates the HTML report from `target/allure-results`, and uploads test and report files as the `api-test-reports` artifact.
+`.github/workflows/api-tests.yml` runs on every push and can also be started manually. It checks out this test project and the API project, starts a temporary PostgreSQL service, applies the API's `db/schema.sql`, starts the API, waits for `/v3/api-docs`, and runs the tests. A separate step installs the pinned Allure CLI and generates the HTML report from `target/allure-results`. Test and report files are uploaded as the `api-test-reports` artifact. On `main`, the workflow also uploads the complete `target/allure-report/` directory and deploys it to GitHub Pages. It publishes the report even when the test step fails, provided Allure results were produced.
 
 Configure the following in the test repository's **Settings → Secrets and variables → Actions**:
 
@@ -77,15 +77,15 @@ Configure the following in the test repository's **Settings → Secrets and vari
 | `API_TEST_DB_PASSWORD` | Repository secret | Password for the temporary CI PostgreSQL service |
 | `API_REPOSITORY_TOKEN` | Optional repository secret | Read-only token if the API repository is private and the workflow token cannot read it |
 
-The workflow has not yet been run. A real push and a controlled failing test are still needed to verify the workflow result and artifact behavior.
-
-## Failure detail
-
-If a test method fails after making HTTP calls, the Allure result receives a sanitized HTTP exchange attachment with the request method and route, request content type and body, response status, relevant response headers, and response body. Guest names, phone values, and authorization values are redacted. The failure-attachment path still needs a controlled failing-test verification.
+Before the first Pages deployment, select **Settings → Pages → Build and deployment → Source → GitHub Actions**. The test workflow passed on `main` before Pages deployment was added; the Pages deployment itself needs its first `main` run to verify the published URL and report artifact. GitHub displays the published URL in the `github-pages` environment for that workflow run. Review the report contents before sharing the URL; Pages visibility depends on the repository's plan and settings.
 
 ## One improvement beyond the brief
 
-Sanitized HTTP exchanges are attached to failed Allure tests. This gives the reviewer the request and response that led to a failure without exposing guest names or phone values in the report.
+### Privacy-safe failure diagnostics
+
+The brief asks for a readable pass/fail report, but a status alone often does not explain why an API test failed. When a test method fails, the REST Assured filter records its HTTP exchange and the JUnit extension attaches that exchange to the Allure result. The attachment includes the route, request content type and body, response status, selected response headers, and response body. Before attaching it, the filter replaces `guestName` and `phone` values with `[REDACTED]`.
+
+This gives the maintainer concrete evidence for diagnosing a failed request while reducing the chance that guest contact details appear in a report shared with the team. It improves investigation of booking failures without changing the API or its behavior. The attachment path still needs a controlled failing-test run to verify the result end to end.
 
 ## Test note and limitations
 
