@@ -54,7 +54,7 @@ The suite uses:
 
 The tests are independent. Each test creates or identifies the data it needs and does not depend on another test running first.
 
-The GitHub Actions workflow is configured to start PostgreSQL and the API and wait for API readiness before running the suite. The workflow has not yet completed a real run.
+The GitHub Actions workflow has completed successfully on `main` against the API repository. GitHub Pages deployment was added afterward and still needs a successful `main` run after the repository Pages source is set to GitHub Actions.
 
 ## Test data
 
@@ -209,7 +209,7 @@ The GitHub Actions workflow is configured to run on every push. It checks out th
 
 The workflow generates the Allure report and uploads it with Surefire results even after test failures. On `main`, it also uploads the complete report directory as a GitHub Pages artifact and deploys it to the `github-pages` environment when that artifact is available. The Maven test step remains failed on a test failure, even if the report is deployed. Pages deployment is limited to `main` so feature-branch runs do not replace the published report. The test workflow passed before Pages was added; the Pages deployment still needs its first `main` run.
 
-`mvn --batch-mode clean verify` completed with 48 tests passing, no failures, and no errors. Maven writes Allure result files only. The separate Allure CLI report generation and Docker container execution have both been verified. The test-failure attachment path and the new Pages deployment still need controlled verification.
+`mvn --batch-mode clean verify` completed with 48 tests passing, no failures, and no errors. Maven writes Allure result files only. The separate Allure CLI report generation and Docker container execution have both been verified. A controlled local failure confirmed the Allure attachment is created even when no HTTP exchange was recorded. The Pages deployment still needs a successful `main` run after the Pages source setting is saved.
 
 ## Test note
 

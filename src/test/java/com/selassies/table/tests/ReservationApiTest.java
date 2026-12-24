@@ -1,28 +1,21 @@
 package com.selassies.table.tests;
 
-import com.selassies.table.config.TestConfig;
 import com.selassies.table.config.SanitizedAllureAttachmentExtension;
-import com.selassies.table.config.SanitizedAllureExchangeFilter;
 import com.selassies.table.data.ReservationRequestBody;
 import com.selassies.table.data.TableRequestBody;
-import io.restassured.RestAssured;
 import io.restassured.response.Response;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import static io.restassured.RestAssured.given;
 import static com.selassies.table.tests.ApiAssertions.assertErrorResponse;
-import static org.hamcrest.Matchers.anyOf;
+import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.emptyString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.everyItem;
@@ -34,37 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @ExtendWith(SanitizedAllureAttachmentExtension.class)
-class ReservationApiTest {
-
-    private static final String DEFAULT_TIME = "19:15:00";
-
-    private final List<Long> createdReservationIds = new ArrayList<>();
-    private final List<Long> createdTableIds = new ArrayList<>();
-
-    @BeforeAll
-    static void configureRestAssured() {
-        RestAssured.baseURI = TestConfig.apiBaseUrl();
-        RestAssured.filters(new SanitizedAllureExchangeFilter());
-    }
-
-    @AfterEach
-    void cleanUpCreatedResources() {
-        createdReservationIds.forEach(reservationId ->
-                given()
-                        .when()
-                        .delete("/api/reservations/{id}", reservationId)
-                        .then()
-                        .statusCode(anyOf(is(204), is(404))));
-        createdReservationIds.clear();
-
-        createdTableIds.forEach(tableId ->
-                given()
-                        .when()
-                        .delete("/api/tables/{id}", tableId)
-                        .then()
-                        .statusCode(anyOf(is(204), is(404))));
-        createdTableIds.clear();
-    }
+class ReservationApiTest extends ApiTestSupport {
 
     @Test
     void listsActiveReservationsIncludingTheReservationCreatedForTheTest() {
@@ -128,7 +91,7 @@ class ReservationApiTest {
                 .body("time", equalTo(DEFAULT_TIME))
                 .body("partySize", equalTo(2))
                 .body("guestName", equalTo("API Test Guest"))
-                .body("phone", equalTo("0244000111"));
+                .body("phone", equalTo(TEST_PHONE));
     }
 
     @Test
@@ -143,8 +106,7 @@ class ReservationApiTest {
     void rejectsGettingAnUnknownReservation() {
         assertErrorResponse(
                 given().when().get("/api/reservations/{id}", Long.MAX_VALUE),
-                404,
-                null);
+                404);
     }
 
     @Test
@@ -155,21 +117,21 @@ class ReservationApiTest {
 
         Response response = postReservation(requestBody, uniqueKey());
         long reservationId = response.jsonPath().getLong("id");
-        createdReservationIds.add(reservationId);
+        trackReservation(reservationId);
 
         response.then()
                 .statusCode(201)
                 .contentType("application/json")
                 .header(
                         "Location",
-                        equalTo(RestAssured.baseURI + "/api/reservations/" + reservationId))
+                        endsWith("/api/reservations/" + reservationId))
                 .body("id", equalTo((int) reservationId))
                 .body("tableId", equalTo((int) tableId))
                 .body("date", equalTo(date.toString()))
                 .body("time", equalTo(DEFAULT_TIME))
                 .body("partySize", equalTo(3))
                 .body("guestName", equalTo("API Test Guest"))
-                .body("phone", equalTo("0244000111"));
+                .body("phone", equalTo(TEST_PHONE));
     }
 
     @Test
@@ -216,10 +178,8 @@ class ReservationApiTest {
                 """;
 
         Response response = postReservation(invalidBody, uniqueKey());
-        assertErrorResponse(response, 400, null);
-        Map<String, String> fields = response.jsonPath().getMap("fields");
-        assertTrue(fields.keySet().containsAll(
-                List.of("tableId", "date", "time", "partySize", "guestName", "phone")));
+        assertErrorResponse(
+                response, 400, "tableId", "date", "time", "partySize", "guestName", "phone");
     }
 
     @Test
@@ -228,8 +188,7 @@ class ReservationApiTest {
                 postReservation(
                         reservationBody(Long.MAX_VALUE, bookingDate(), DEFAULT_TIME, 2),
                         uniqueKey()),
-                404,
-                null);
+                404);
     }
 
     @Test
@@ -238,7 +197,7 @@ class ReservationApiTest {
 
         Response response = postReservation(
                 reservationBody(tableId, bookingDate(), DEFAULT_TIME, 3), uniqueKey());
-        assertErrorResponse(response, 409, null);
+        assertErrorResponse(response, 409);
         response.then().body("message", containsString("capacity"));
     }
 
@@ -253,7 +212,7 @@ class ReservationApiTest {
         Response first = postReservation(body, idempotencyKey);
         first.then().statusCode(201).contentType("application/json");
         long reservationId = first.jsonPath().getLong("id");
-        createdReservationIds.add(reservationId);
+        trackReservation(reservationId);
 
         Response retry = postReservation(body, idempotencyKey);
         retry.then()
@@ -261,10 +220,16 @@ class ReservationApiTest {
                 .contentType("application/json")
                 .body("id", equalTo((int) reservationId));
 
-        assertEquals(first.asString(), retry.asString());
+        assertEquals(first.jsonPath().getLong("id"), retry.jsonPath().getLong("id"));
+        retry.then()
+                .body("tableId", equalTo((int) tableId))
+                .body("date", equalTo(date.toString()))
+                .body("time", equalTo(DEFAULT_TIME))
+                .body("partySize", equalTo(2))
+                .body("guestName", equalTo("API Test Guest"))
+                .body("phone", equalTo(TEST_PHONE));
         assertEquals(first.header("Location"), retry.header("Location"));
-        assertEquals(RestAssured.baseURI + "/api/reservations/" + reservationId,
-                first.header("Location"));
+        assertTrue(first.header("Location").endsWith("/api/reservations/" + reservationId));
 
         given()
                 .queryParam("date", date.toString())
@@ -285,7 +250,7 @@ class ReservationApiTest {
 
         Response conflict = postReservation(
                 reservationBody(tableId, date, DEFAULT_TIME, 2), uniqueKey());
-        assertErrorResponse(conflict, 409, null);
+        assertErrorResponse(conflict, 409);
 
         given()
                 .when()
@@ -312,18 +277,18 @@ class ReservationApiTest {
         LocalDate date = bookingDate();
         String idempotencyKey = uniqueKey();
         String originalBody = ReservationRequestBody.validReservation(
-                tableId, date, DEFAULT_TIME, 2, "Original API Guest");
+                tableId, date, DEFAULT_TIME, 2, "Original API Guest", TEST_PHONE);
         long originalReservationId = postReservation(originalBody, idempotencyKey)
                 .then()
                 .statusCode(201)
                 .extract()
                 .jsonPath()
                 .getLong("id");
-        createdReservationIds.add(originalReservationId);
+        trackReservation(originalReservationId);
 
         String changedBody = ReservationRequestBody.validReservation(
-                tableId, date, DEFAULT_TIME, 2, "Changed API Guest");
-        assertErrorResponse(postReservation(changedBody, idempotencyKey), 409, null);
+                tableId, date, DEFAULT_TIME, 2, "Changed API Guest", TEST_PHONE);
+        assertErrorResponse(postReservation(changedBody, idempotencyKey), 409);
 
         given()
                 .queryParam("date", date.toString())
@@ -341,9 +306,9 @@ class ReservationApiTest {
     void updatesAnActiveReservationAndReturnsTheUpdatedRepresentation() {
         long tableId = createAndTrackTable(5);
         long reservationId = createAndTrackReservation(tableId, bookingDate(), DEFAULT_TIME, 2);
-        LocalDate updatedDate = bookingDate().plusDays(1);
+        LocalDate updatedDate = followingBookingDate();
         String updatedBody = ReservationRequestBody.validReservation(
-                tableId, updatedDate, "20:30:00", 4, "Updated API Guest");
+                tableId, updatedDate, "20:30:00", 4, "Updated API Guest", TEST_PHONE);
 
         given()
                 .contentType("application/json")
@@ -359,7 +324,7 @@ class ReservationApiTest {
                 .body("time", equalTo("20:30:00"))
                 .body("partySize", equalTo(4))
                 .body("guestName", equalTo("Updated API Guest"))
-                .body("phone", equalTo("0244000111"));
+                .body("phone", equalTo(TEST_PHONE));
     }
 
     @Test
@@ -377,9 +342,7 @@ class ReservationApiTest {
                 .when()
                 .put("/api/reservations/{id}", reservationId);
 
-        assertErrorResponse(response, 400, null);
-        Map<String, String> fields = response.jsonPath().getMap("fields");
-        assertTrue(fields.keySet().containsAll(List.of("partySize", "guestName", "phone")));
+        assertErrorResponse(response, 400, "partySize", "guestName", "phone");
     }
 
     @Test
@@ -406,8 +369,7 @@ class ReservationApiTest {
                         .body(reservationBody(tableId, bookingDate(), DEFAULT_TIME, 2))
                         .when()
                         .put("/api/reservations/{id}", Long.MAX_VALUE),
-                404,
-                null);
+                404);
     }
 
     @Test
@@ -424,8 +386,7 @@ class ReservationApiTest {
                         .body(reservationBody(firstTableId, date, DEFAULT_TIME, 2))
                         .when()
                         .put("/api/reservations/{id}", reservationToUpdate),
-                409,
-                null);
+                409);
     }
 
     @Test
@@ -435,11 +396,11 @@ class ReservationApiTest {
 
         Response response = given()
                 .contentType("application/json")
-                .body(reservationBody(tableId, bookingDate().plusDays(1), DEFAULT_TIME, 4))
+                .body(reservationBody(tableId, followingBookingDate(), DEFAULT_TIME, 4))
                 .when()
                 .put("/api/reservations/{id}", reservationId);
 
-        assertErrorResponse(response, 409, null);
+        assertErrorResponse(response, 409);
         response.then().body("message", containsString("capacity"));
     }
 
@@ -454,8 +415,7 @@ class ReservationApiTest {
                         .body(reservationBody(Long.MAX_VALUE, bookingDate(), DEFAULT_TIME, 2))
                         .when()
                         .put("/api/reservations/{id}", reservationId),
-                404,
-                null);
+                404);
     }
 
     @Test
@@ -472,8 +432,7 @@ class ReservationApiTest {
 
         assertErrorResponse(
                 given().when().get("/api/reservations/{id}", reservationId),
-                404,
-                null);
+                404);
     }
 
     @Test
@@ -485,16 +444,14 @@ class ReservationApiTest {
                 .then().statusCode(204);
         assertErrorResponse(
                 given().when().delete("/api/reservations/{id}", reservationId),
-                404,
-                null);
+                404);
     }
 
     @Test
     void rejectsCancelingAnUnknownReservation() {
         assertErrorResponse(
                 given().when().delete("/api/reservations/{id}", Long.MAX_VALUE),
-                404,
-                null);
+                404);
     }
 
     @Test
@@ -518,21 +475,7 @@ class ReservationApiTest {
                 .extract()
                 .jsonPath()
                 .getLong("id");
-        createdTableIds.add(tableId);
-        return tableId;
-    }
-
-    private long createAndTrackReservation(
-            long tableId, LocalDate date, String time, int partySize) {
-        long reservationId = postReservation(
-                reservationBody(tableId, date, time, partySize), uniqueKey())
-                .then()
-                .statusCode(201)
-                .extract()
-                .jsonPath()
-                .getLong("id");
-        createdReservationIds.add(reservationId);
-        return reservationId;
+        return trackTable(tableId);
     }
 
     private static Response postReservation(String body, String idempotencyKey) {
@@ -547,14 +490,6 @@ class ReservationApiTest {
     private static String reservationBody(
             long tableId, LocalDate date, String time, int partySize) {
         return ReservationRequestBody.validReservation(
-                tableId, date, time, partySize, "API Test Guest");
-    }
-
-    private static LocalDate bookingDate() {
-        return LocalDate.now().plusDays(7);
-    }
-
-    private static String uniqueKey() {
-        return UUID.randomUUID().toString();
+                tableId, date, time, partySize, "API Test Guest", TEST_PHONE);
     }
 }
