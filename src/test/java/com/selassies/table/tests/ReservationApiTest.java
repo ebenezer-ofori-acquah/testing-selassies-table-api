@@ -7,6 +7,7 @@ import io.restassured.RestAssured;
 import io.restassured.response.Response;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
@@ -25,6 +26,7 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ReservationApiTest {
@@ -226,6 +228,101 @@ class ReservationApiTest {
                 reservationBody(tableId, bookingDate(), DEFAULT_TIME, 3), uniqueKey());
         assertErrorResponse(response, 409, null);
         response.then().body("message", containsString("capacity"));
+    }
+
+    @Test
+    @DisplayName("TC-RES-RETRY-001: replaying the same request does not create a duplicate")
+    void replaysTheSameReservationForTheSameKeyAndBodyWithoutCreatingADuplicate() {
+        long tableId = createAndTrackTable(4);
+        LocalDate date = bookingDate();
+        String body = reservationBody(tableId, date, DEFAULT_TIME, 2);
+        String idempotencyKey = uniqueKey();
+
+        Response first = postReservation(body, idempotencyKey);
+        first.then().statusCode(201).contentType("application/json");
+        long reservationId = first.jsonPath().getLong("id");
+        createdReservationIds.add(reservationId);
+
+        Response retry = postReservation(body, idempotencyKey);
+        retry.then()
+                .statusCode(201)
+                .contentType("application/json")
+                .body("id", equalTo((int) reservationId));
+
+        assertEquals(first.asString(), retry.asString());
+        assertEquals(first.header("Location"), retry.header("Location"));
+        assertEquals(RestAssured.baseURI + "/api/reservations/" + reservationId,
+                first.header("Location"));
+
+        given()
+                .queryParam("date", date.toString())
+                .when()
+                .get("/api/reservations")
+                .then()
+                .statusCode(200)
+                .body("findAll { it.tableId == " + tableId
+                        + " && it.time == '" + DEFAULT_TIME + "' }.size()", equalTo(1));
+    }
+
+    @Test
+    @DisplayName("TC-RES-CONFLICT-001: a different key cannot book an occupied slot")
+    void rejectsASecondReservationForTheSameSlotWithADifferentKey() {
+        long tableId = createAndTrackTable(4);
+        LocalDate date = bookingDate();
+        long firstReservationId = createAndTrackReservation(tableId, date, DEFAULT_TIME, 2);
+
+        Response conflict = postReservation(
+                reservationBody(tableId, date, DEFAULT_TIME, 2), uniqueKey());
+        assertErrorResponse(conflict, 409, null);
+
+        given()
+                .when()
+                .get("/api/reservations/{id}", firstReservationId)
+                .then()
+                .statusCode(200)
+                .body("id", equalTo((int) firstReservationId))
+                .body("tableId", equalTo((int) tableId));
+
+        given()
+                .queryParam("date", date.toString())
+                .when()
+                .get("/api/reservations")
+                .then()
+                .statusCode(200)
+                .body("findAll { it.tableId == " + tableId
+                        + " && it.time == '" + DEFAULT_TIME + "' }.size()", equalTo(1));
+    }
+
+    @Test
+    @DisplayName("TC-RES-RETRY-002: reusing a successful key with a changed body conflicts")
+    void rejectsReusingASuccessfulReservationKeyWithADifferentBody() {
+        long tableId = createAndTrackTable(4);
+        LocalDate date = bookingDate();
+        String idempotencyKey = uniqueKey();
+        String originalBody = ReservationTestData.validReservation(
+                tableId, date, DEFAULT_TIME, 2, "Original API Guest");
+        long originalReservationId = postReservation(originalBody, idempotencyKey)
+                .then()
+                .statusCode(201)
+                .extract()
+                .jsonPath()
+                .getLong("id");
+        createdReservationIds.add(originalReservationId);
+
+        String changedBody = ReservationTestData.validReservation(
+                tableId, date, DEFAULT_TIME, 2, "Changed API Guest");
+        assertErrorResponse(postReservation(changedBody, idempotencyKey), 409, null);
+
+        given()
+                .queryParam("date", date.toString())
+                .when()
+                .get("/api/reservations")
+                .then()
+                .statusCode(200)
+                .body("findAll { it.tableId == " + tableId
+                        + " && it.time == '" + DEFAULT_TIME + "' }.size()", equalTo(1))
+                .body("find { it.id == " + originalReservationId + " }.guestName",
+                        equalTo("Original API Guest"));
     }
 
     @Test
