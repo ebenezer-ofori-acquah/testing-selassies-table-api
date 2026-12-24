@@ -1,4 +1,19 @@
-# TestPlan.md
+# Selassie's Table API Test Plan
+
+## Introduction
+
+This plan describes the black-box REST Assured and JUnit 5 suite for the running Selassie's Table API. Tests send HTTP requests to the application and assert the current OpenAPI contract. The API source is not modified by this project.
+
+## Tools
+
+| Tool | Use |
+|---|---|
+| Maven | Compile and run the suite with `mvn clean verify`; write Allure results without generating a report |
+| JUnit 5 | Discover and execute independent test cases |
+| REST Assured | Send requests and assert status, headers, and response fields |
+| Allure | Produce test results and, through a separate CLI step, an HTML report; attach sanitized exchanges on test failure |
+| Docker | Run the Maven test project in a Java 21 container |
+| GitHub Actions | Start the CI database and API, run tests on pushes, and upload reports |
 
 ## Test scope
 
@@ -22,7 +37,7 @@ The suite covers every endpoint exposed by the API:
 
 The tests cover successful requests, invalid input, unknown resources, table-capacity conflicts, occupied-slot conflicts, idempotent retries, response headers, and response bodies.
 
-REST Assured and JUnit 5 provide the official automated suite. Postman supports separate exploratory testing and is not part of the test repository.
+REST Assured and JUnit 5 provide the automated suite.
 
 ## Test approach
 
@@ -39,13 +54,13 @@ The suite uses:
 
 The tests are independent. Each test creates or identifies the data it needs and does not depend on another test running first.
 
-The containerized environment starts PostgreSQL and the API automatically. The test suite starts only after the API is ready.
+The GitHub Actions workflow is configured to start PostgreSQL and the API and wait for API readiness before running the suite. The workflow has not yet completed a real run.
 
 ## Test data
 
 The tests create a unique table through `POST /api/tables` and use the returned table ID for reservation scenarios. Reservation dates, times, guest details, and idempotency keys are generated for each scenario so that previous runs do not cause false conflicts.
 
-Created reservations are cancelled during cleanup. Created tables are retired after their reservations are cancelled. Cleanup failures are reported separately and do not replace the original test failure.
+Created reservations are cancelled during cleanup. Created tables are retired after their reservations are cancelled. A failed cleanup is reported as a test lifecycle failure.
 
 The PostgreSQL test database is isolated from any developer database and is initialized from the API repository's `db/schema.sql`.
 
@@ -141,9 +156,9 @@ Availability is a snapshot, not a reservation hold. The reservation create endpo
 | `TC-RES-POST-004` | `POST /api/reservations` | Submits invalid reservation data | `400` with relevant field errors |
 | `TC-RES-POST-005` | `POST /api/reservations` | Uses an unknown table ID | `404` with the error contract |
 | `TC-RES-POST-006` | `POST /api/reservations` | Uses a party size above table capacity | `409` with the capacity conflict |
-| `TC-RES-POST-007` | `POST /api/reservations` twice | Repeats the same body with the same key | Both responses are `201`; bodies and `Location` values match; one active reservation exists |
-| `TC-RES-POST-008` | `POST /api/reservations` | Reuses a successful key with a different body | `409`; no second reservation is created |
-| `TC-RES-POST-009` | `POST /api/reservations` twice | Uses different keys for the same table, date, and time | First request succeeds; second request returns `409` |
+| `TC-RES-RETRY-001` | `POST /api/reservations` twice | Repeats the same body with the same key | Both responses are `201`; bodies and `Location` values match; one active reservation exists |
+| `TC-RES-RETRY-002` | `POST /api/reservations` | Reuses a successful key with a different body | `409`; no second reservation is created |
+| `TC-RES-CONFLICT-001` | `POST /api/reservations` twice | Uses different keys for the same table, date, and time | First request succeeds; second request returns `409` |
 
 ## Reservation update scenarios
 
@@ -170,17 +185,17 @@ Availability is a snapshot, not a reservation hold. The reservation create endpo
 
 ### Retry-safe reservation creation
 
-`TC-RES-POST-007` proves that a repeated create request is safe.
+`TC-RES-RETRY-001` proves that a repeated create request is safe.
 
 The test sends the same valid reservation body twice with the same `Idempotency-Key`. Both responses are `201 Created`. Their bodies and `Location` headers identify the same reservation. A date-filtered reservation query confirms that the request creates only one active reservation.
 
 The test fails if the second request creates another reservation or returns a different resource.
 
-`TC-RES-POST-008` separately verifies that reusing a successful key with a different request body returns `409 Conflict`.
+`TC-RES-RETRY-002` separately verifies that reusing a successful key with a different request body returns `409 Conflict`.
 
 ### Double-booking prevention
 
-`TC-RES-POST-009` proves that a table already taken for a requested slot is rejected.
+`TC-RES-CONFLICT-001` proves that a table already taken for a requested slot is rejected.
 
 The test creates one reservation for a table, date, and time. It then sends another reservation for the same table and slot with a different idempotency key. The second request returns `409 Conflict` with the complete error response. The first reservation remains the only active reservation for that slot.
 
@@ -188,15 +203,25 @@ The test fails if the API accepts both reservations.
 
 ## CI and reporting behavior
 
-The containerized test environment starts PostgreSQL, starts the API, waits for the API to become ready, and runs the REST Assured suite.
+The Docker image contains the test project and runs `mvn verify` against an API URL supplied at runtime. It clears old Allure results from the mounted output directory before the run. It does not contain the API, database, or Allure CLI. Maven writes fresh `target/allure-results`; report generation is not part of container startup.
 
-GitHub Actions runs the suite on every push. The test step fails the workflow when a test fails. Allure results and the readable Allure report are generated by the CI pipeline, not manually.
+The GitHub Actions workflow is configured to run on every push. It checks out the API repository specified by the `API_REPOSITORY` Actions variable, starts a temporary PostgreSQL service, initializes it from `db/schema.sql`, starts the API, waits for readiness, and runs the REST Assured suite. It then installs the pinned Allure CLI with Node and generates the HTML report in a separate step. The `API_TEST_DB_PASSWORD` secret supplies the service password. A private API repository may also require `API_REPOSITORY_TOKEN`.
 
-Failed tests remain visible in the Allure results. Report generation, artifact upload, and cleanup run after test failures so the pipeline preserves failure details instead of dropping them. The workflow does not use `continue-on-error` to hide failed test results.
+The workflow generates the Allure report and uploads it with Surefire results even after test failures. The Maven test step remains a failing step on a test failure. The workflow has not yet been verified by a real push.
+
+`mvn --batch-mode clean verify` completed with 48 tests passing, no failures, and no errors. Maven writes Allure result files only. The separate Allure CLI report generation and Docker container execution have both been verified. The test-failure attachment path and GitHub Actions workflow still need controlled verification.
+
+## Test note
+
+The suite covers table CRUD, availability, reservation CRUD, validation errors, missing resources, capacity conflicts, retry-safe reservation creation, and rejection of a second booking for an occupied slot. It does not test load or performance behavior, and it does not inspect reservation history because the API has no history endpoint. The suite does not test authentication because the current API contract does not define it.
+
+## Rationale
+
+The scenarios focus on risks that could disrupt restaurant operations: invalid booking data, duplicate client retries, double bookings, capacity mismatches, missing resources, and updates or cancellations that do not take effect. Assertions check the response contract and resulting public API state so a status-only response cannot hide an incorrect operation. Requests use unique test data and future dates to avoid dependence on seeded IDs and execution order.
+
+Response assertions check only fields in the current contract rather than complete raw JSON payloads. This allows unrelated response fields to be introduced for the planned waitlist feature without requiring changes to existing reservation scenarios.
 
 ## Future waitlist changes
-
-The tests assert only the fields required by the current contract. They do not compare complete raw response strings. New waitlist-related fields therefore do not break tests that concern existing reservation behavior.
 
 If waitlist endpoints are added, they receive separate test cases and are added to this plan without rewriting unrelated reservation tests.
 

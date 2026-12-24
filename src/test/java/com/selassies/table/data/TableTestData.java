@@ -26,7 +26,8 @@ public final class TableTestData {
             }
             return new String(input.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException exception) {
-            throw new IllegalStateException("Unable to read test resource: test-data/table.json", exception);
+            throw new IllegalStateException(
+                    "Unable to read test resource: test-data/table.json", exception);
         }
     }
 }

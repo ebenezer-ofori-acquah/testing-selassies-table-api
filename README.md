@@ -1,125 +1,103 @@
 # Selassie's Table API Tests
 
-This repository contains REST Assured integration tests for the Selassie's Table API. The project sends HTTP requests to the API and verifies its responses. The test project remains separate from the API repository and does not modify the API source code.
+This Maven project uses REST Assured and JUnit 5 to test the running Selassie's Table API through HTTP. It does not contain or modify the API source code.
 
-## Project status
+## Current status
 
-The repository currently contains the Maven test-project configuration and the API test plan. Test classes, container orchestration, GitHub Actions, and Allure reporting remain separate implementation tasks.
+The local suite has 48 tests covering table operations, availability, reservation CRUD, retry safety, and reservation conflicts. The most recent full run completed with 48 tests passing. Maven writes Allure result files; report generation is a separate CLI step.
 
-The test plan is available in [`TESTPLAN.md`](TESTPLAN.md).
+The Docker image builds and runs the 48-test suite successfully against the local API. The GitHub Actions workflow is configured but has not yet run against the API repository.
 
-## Technology stack
+## API coverage
 
-The project uses:
+The suite exercises:
+
+- Table list, get, create, update, and retire operations.
+- Availability for free and occupied slots, capacity limits, and invalid query parameters.
+- Reservation list, date filter, get, create, update, and cancel operations.
+- Validation failures, unknown resources, capacity conflicts, and occupied-slot conflicts.
+- Same-key reservation retry, changed-body key reuse, and different-key double-booking prevention.
+
+The mandatory reservation proofs have display names `TC-RES-RETRY-001` and `TC-RES-CONFLICT-001`. The separate changed-body check is `TC-RES-RETRY-002`. See [`TESTPLAN.md`](TESTPLAN.md) for the scenario list and rationale.
+
+## Prerequisites
 
 - Java 21
 - Maven
-- JUnit 5
-- REST Assured 6.0.1
-- Spring Boot parent 4.1.2 for dependency and plugin management
+- A running Selassie's Table API and its PostgreSQL database for local test runs
+- Docker for container runs
 
-## Test scope
+Start PostgreSQL and the API using the API project instructions. The API reads `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD`; keep local credentials in your environment or an untracked local `.env` file.
 
-The test suite covers every endpoint currently exposed by the Selassie's Table API:
+## Run locally
 
-| Method | Endpoint |
-|---|---|
-| `GET` | `/api/tables` |
-| `GET` | `/api/tables/{id}` |
-| `POST` | `/api/tables` |
-| `PUT` | `/api/tables/{id}` |
-| `DELETE` | `/api/tables/{id}` |
-| `GET` | `/api/availability` |
-| `GET` | `/api/reservations` |
-| `GET` | `/api/reservations/{id}` |
-| `POST` | `/api/reservations` |
-| `PUT` | `/api/reservations/{id}` |
-| `DELETE` | `/api/reservations/{id}` |
-
-The suite covers successful operations, validation failures, unknown resources, response contracts, response headers, table-capacity conflicts, occupied reservation slots, idempotent retries, and cancellation or retirement behavior.
-
-The suite includes two key business proofs:
-
-1. A repeated reservation request with the same `Idempotency-Key` returns the same resource and creates only one active reservation.
-2. A second reservation for the same table, date, and time returns `409 Conflict` when it uses a different idempotency key.
-
-## Test-data strategy
-
-The isolated API test environment initializes the database separately. The tests do not depend on fixed database IDs or on a particular order of existing records.
-
-Each scenario creates the data it needs through the public API. Test helpers generate unique table labels, reservation details, dates, times, and idempotency keys. This approach keeps the tests independent and prevents one test run from creating conflicts with another run.
-
-The tests use API calls for setup and cleanup instead of direct database writes. Cleanup cancels created reservations and retires created tables after their reservations are cancelled. Cleanup failures remain visible and do not replace the original test failure.
-
-## Running the tests
-
-### Prerequisites
-
-The test environment provides:
-
-- Java 21 or a compatible JDK
-- Maven 3.9 or later
-- PostgreSQL
-- A running Selassie's Table API instance
-
-The test configuration uses `API_BASE_URL` to identify the API address. Individual tests do not contain an environment-specific host.
-
-### Execute the Maven test phase
-
-The developer runs the following command from the repository root:
-
-```bash
-mvn test
-```
-
-The command compiles the project and executes the JUnit 5 test suite when test classes are present.
-
-## Test conventions
-
-The tests follow these conventions:
-
-- Each test proves one behavior.
-- Each test name describes the behavior and expected result.
-- REST Assured uses the `given`, `when`, and `then` structure.
-- Assertions verify status codes, response bodies, required headers, and relevant error fields.
-- Test data uses generated values instead of fixed IDs.
-- Create requests use unique idempotency keys except in retry-specific scenarios.
-- Assertions do not compare dynamic timestamps or complete raw JSON strings.
-- Tests do not depend on execution order.
-- Setup and cleanup failures remain observable.
-
-## Test environment
-
-The target environment contains an isolated PostgreSQL database and a running Selassie's Table API instance. The containerized environment starts the required services and waits for the API to become ready before the test suite runs.
-
-The API exposes its OpenAPI document at:
+From the repository root, run:
 
 ```text
-/v3/api-docs
+mvn clean verify
 ```
 
-The test project uses the API contract and the behavior defined in [`TESTPLAN.md`](TESTPLAN.md) as the source for endpoint and assertion coverage.
+The test base URL defaults to `http://localhost:8080`. Override it with the `API_BASE_URL` environment variable or the `api.base.url` Maven system property. Test data is created through the public API and cleaned up after each test.
 
-## Continuous integration and reporting
+Maven writes Allure results to `target/allure-results/`. Install the pinned Allure CLI and generate the report separately:
 
-The GitHub Actions workflow runs the automated suite on every push after the CI workflow is implemented. The workflow starts the isolated services, waits for API readiness, runs the tests, generates Allure results and the readable Allure report, uploads the report artifacts, and performs cleanup after test failures.
+```text
+npm install --global allure@3.33.0
+allure generate target/allure-results --output target/allure-report --clean
+```
 
-Failed tests remain visible in the Allure results. The workflow does not use `continue-on-error` to conceal failed test outcomes.
+The HTML report is written to `target/allure-report/`.
 
-## Repository contribution flow
+## Run in Docker
 
-The repository uses GitHub Flow:
+Build the test-runner image:
 
-1. A focused branch starts from `main`.
-2. Each branch contains one logically related change.
-3. The developer runs the relevant checks locally.
-4. The developer reviews the diff and test output.
-5. A pull request targets `main`.
-6. The change enters `main` after the required checks pass.
+```text
+docker build -t selassies-table-api-tests .
+```
 
-The repository owner controls commits, branch pushes, and Git history changes.
+With the API running on the host, run the tests from the container:
 
-## Related documentation
+```text
+docker run --rm --add-host=host.docker.internal:host-gateway --volume "$PWD/target:/workspace/target" -e API_BASE_URL=http://host.docker.internal:8080 selassies-table-api-tests
+```
 
-- [`TESTPLAN.md`](TESTPLAN.md) — endpoint coverage, scenarios, assertions, data strategy, and CI/reporting requirements.
-- Selassie's Table API repository — source application, OpenAPI contract, PostgreSQL schema, and runtime configuration.
+The container removes previous Allure result files from the mounted `target` directory, runs `mvn verify`, and exits unsuccessfully when a test fails. Maven writes fresh `allure-results` to the mounted directory but does not install the Allure CLI or generate the HTML report. The API and PostgreSQL must already be running and reachable at `API_BASE_URL`.
+
+## GitHub Actions
+
+`.github/workflows/api-tests.yml` runs on every push and can also be started manually. It checks out this test project and the API project, starts a temporary PostgreSQL service, applies the API's `db/schema.sql`, starts the API, waits for `/v3/api-docs`, and runs the tests. A separate step installs the pinned Allure CLI, generates the HTML report from `target/allure-results`, and uploads test and report files as the `api-test-reports` artifact.
+
+Configure the following in the test repository's **Settings → Secrets and variables → Actions**:
+
+| Name | Type | Value |
+|---|---|---|
+| `API_REPOSITORY` | Repository variable | API repository in `owner/repository` form |
+| `API_REF` | Optional repository variable | API branch or tag; defaults to `main` |
+| `API_TEST_DB_PASSWORD` | Repository secret | Password for the temporary CI PostgreSQL service |
+| `API_REPOSITORY_TOKEN` | Optional repository secret | Read-only token if the API repository is private and the workflow token cannot read it |
+
+The workflow has not yet been run. A real push and a controlled failing test are still needed to verify the workflow result and artifact behavior.
+
+## Failure detail
+
+If a test method fails after making HTTP calls, the Allure result receives a sanitized HTTP exchange attachment with the request method and route, request content type and body, response status, relevant response headers, and response body. Guest names, phone values, and authorization values are redacted. The failure-attachment path still needs a controlled failing-test verification.
+
+## One improvement beyond the brief
+
+Sanitized HTTP exchanges are attached to failed Allure tests. This gives the reviewer the request and response that led to a failure without exposing guest names or phone values in the report.
+
+## Test note and limitations
+
+The suite checks the current HTTP contract and business rules, not load or performance behavior. Reservation history has no public API endpoint and is not directly inspected. Future waitlist fields are not compared as whole-response JSON, so adding unrelated fields should not break these assertions.
+
+## Deliverables
+
+- [`TESTPLAN.md`](TESTPLAN.md)
+- [`pom.xml`](pom.xml)
+- [`Dockerfile`](Dockerfile)
+- [GitHub Actions workflow](.github/workflows/api-tests.yml)
+- [Table tests](src/test/java/com/selassies/table/tests/TableApiTest.java)
+- [Availability tests](src/test/java/com/selassies/table/tests/AvailabilityApiTest.java)
+- [Reservation tests](src/test/java/com/selassies/table/tests/ReservationApiTest.java)
+- [Allure configuration](src/test/resources/allure.properties)

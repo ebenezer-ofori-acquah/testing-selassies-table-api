@@ -1,12 +1,15 @@
 package com.selassies.table.tests;
 
 import com.selassies.table.config.TestConfig;
+import com.selassies.table.config.SanitizedAllureAttachmentExtension;
+import com.selassies.table.config.SanitizedAllureExchangeFilter;
 import com.selassies.table.data.TableTestData;
 import io.restassured.RestAssured;
 import io.restassured.response.Response;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -21,6 +24,7 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 
+@ExtendWith(SanitizedAllureAttachmentExtension.class)
 class AvailabilityApiTest {
 
     private final List<Long> createdTableIds = new ArrayList<>();
@@ -29,6 +33,7 @@ class AvailabilityApiTest {
     @BeforeAll
     static void configureRestAssured() {
         RestAssured.baseURI = TestConfig.apiBaseUrl();
+        RestAssured.filters(new SanitizedAllureExchangeFilter());
     }
 
     @AfterEach
