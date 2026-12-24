@@ -1,14 +1,17 @@
 package com.selassies.table.tests;
 
 import com.selassies.table.config.TestConfig;
-import com.selassies.table.data.ReservationTestData;
-import com.selassies.table.data.TableTestData;
+import com.selassies.table.config.SanitizedAllureAttachmentExtension;
+import com.selassies.table.config.SanitizedAllureExchangeFilter;
+import com.selassies.table.data.ReservationRequestBody;
+import com.selassies.table.data.TableRequestBody;
 import io.restassured.RestAssured;
 import io.restassured.response.Response;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -17,6 +20,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static io.restassured.RestAssured.given;
+import static com.selassies.table.tests.ApiAssertions.assertErrorResponse;
 import static org.hamcrest.Matchers.anyOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.emptyString;
@@ -29,6 +33,7 @@ import static org.hamcrest.Matchers.notNullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+@ExtendWith(SanitizedAllureAttachmentExtension.class)
 class ReservationApiTest {
 
     private static final String DEFAULT_TIME = "19:15:00";
@@ -39,6 +44,7 @@ class ReservationApiTest {
     @BeforeAll
     static void configureRestAssured() {
         RestAssured.baseURI = TestConfig.apiBaseUrl();
+        RestAssured.filters(new SanitizedAllureExchangeFilter());
     }
 
     @AfterEach
@@ -154,7 +160,9 @@ class ReservationApiTest {
         response.then()
                 .statusCode(201)
                 .contentType("application/json")
-                .header("Location", equalTo(RestAssured.baseURI + "/api/reservations/" + reservationId))
+                .header(
+                        "Location",
+                        equalTo(RestAssured.baseURI + "/api/reservations/" + reservationId))
                 .body("id", equalTo((int) reservationId))
                 .body("tableId", equalTo((int) tableId))
                 .body("date", equalTo(date.toString()))
@@ -193,7 +201,9 @@ class ReservationApiTest {
         long tableId = createAndTrackTable(4);
 
         assertErrorResponse(
-                postReservation(reservationBody(tableId, bookingDate(), DEFAULT_TIME, 2), "x".repeat(256)),
+                postReservation(
+                        reservationBody(tableId, bookingDate(), DEFAULT_TIME, 2),
+                        "x".repeat(256)),
                 400,
                 "Idempotency-Key");
     }
@@ -215,7 +225,9 @@ class ReservationApiTest {
     @Test
     void rejectsCreatingAReservationForAnUnknownTable() {
         assertErrorResponse(
-                postReservation(reservationBody(Long.MAX_VALUE, bookingDate(), DEFAULT_TIME, 2), uniqueKey()),
+                postReservation(
+                        reservationBody(Long.MAX_VALUE, bookingDate(), DEFAULT_TIME, 2),
+                        uniqueKey()),
                 404,
                 null);
     }
@@ -299,7 +311,7 @@ class ReservationApiTest {
         long tableId = createAndTrackTable(4);
         LocalDate date = bookingDate();
         String idempotencyKey = uniqueKey();
-        String originalBody = ReservationTestData.validReservation(
+        String originalBody = ReservationRequestBody.validReservation(
                 tableId, date, DEFAULT_TIME, 2, "Original API Guest");
         long originalReservationId = postReservation(originalBody, idempotencyKey)
                 .then()
@@ -309,7 +321,7 @@ class ReservationApiTest {
                 .getLong("id");
         createdReservationIds.add(originalReservationId);
 
-        String changedBody = ReservationTestData.validReservation(
+        String changedBody = ReservationRequestBody.validReservation(
                 tableId, date, DEFAULT_TIME, 2, "Changed API Guest");
         assertErrorResponse(postReservation(changedBody, idempotencyKey), 409, null);
 
@@ -330,7 +342,7 @@ class ReservationApiTest {
         long tableId = createAndTrackTable(5);
         long reservationId = createAndTrackReservation(tableId, bookingDate(), DEFAULT_TIME, 2);
         LocalDate updatedDate = bookingDate().plusDays(1);
-        String updatedBody = ReservationTestData.validReservation(
+        String updatedBody = ReservationRequestBody.validReservation(
                 tableId, updatedDate, "20:30:00", 4, "Updated API Guest");
 
         given()
@@ -498,7 +510,7 @@ class ReservationApiTest {
         long tableId = given()
                 .contentType("application/json")
                 .header("Idempotency-Key", uniqueKey())
-                .body(TableTestData.validTable(label, seats, "Reservation Test Area"))
+                .body(TableRequestBody.validTable(label, seats, "Reservation Test Area"))
                 .when()
                 .post("/api/tables")
                 .then()
@@ -510,7 +522,8 @@ class ReservationApiTest {
         return tableId;
     }
 
-    private long createAndTrackReservation(long tableId, LocalDate date, String time, int partySize) {
+    private long createAndTrackReservation(
+            long tableId, LocalDate date, String time, int partySize) {
         long reservationId = postReservation(
                 reservationBody(tableId, date, time, partySize), uniqueKey())
                 .then()
@@ -531,25 +544,10 @@ class ReservationApiTest {
                 .post("/api/reservations");
     }
 
-    private static String reservationBody(long tableId, LocalDate date, String time, int partySize) {
-        return ReservationTestData.validReservation(
+    private static String reservationBody(
+            long tableId, LocalDate date, String time, int partySize) {
+        return ReservationRequestBody.validReservation(
                 tableId, date, time, partySize, "API Test Guest");
-    }
-
-    private static void assertErrorResponse(Response response, int expectedStatus, String expectedField) {
-        response.then()
-                .statusCode(expectedStatus)
-                .contentType("application/json")
-                .body("timestamp", notNullValue())
-                .body("status", equalTo(expectedStatus))
-                .body("error", not(emptyString()))
-                .body("message", not(emptyString()))
-                .body("fields", notNullValue());
-
-        if (expectedField != null) {
-            Map<String, String> fields = response.jsonPath().getMap("fields");
-            assertTrue(fields.containsKey(expectedField), "Expected error field " + expectedField);
-        }
     }
 
     private static LocalDate bookingDate() {

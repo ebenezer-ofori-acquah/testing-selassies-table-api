@@ -2,9 +2,9 @@ package com.selassies.table.data;
 
 import java.time.LocalDate;
 
-public final class ReservationTestData {
+public final class ReservationRequestBody {
 
-    private ReservationTestData() {
+    private ReservationRequestBody() {
     }
 
     public static String validReservation(
