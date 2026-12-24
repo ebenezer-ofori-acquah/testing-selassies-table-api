@@ -4,11 +4,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
-public final class TableTestData {
+public final class TableRequestBody {
 
     private static final String TABLE_TEMPLATE = loadTemplate();
 
-    private TableTestData() {
+    private TableRequestBody() {
     }
 
     public static String validTable(String label, int seats, String area) {
@@ -19,7 +19,7 @@ public final class TableTestData {
     }
 
     private static String loadTemplate() {
-        try (InputStream input = TableTestData.class.getClassLoader()
+        try (InputStream input = TableRequestBody.class.getClassLoader()
                 .getResourceAsStream("test-data/table.json")) {
             if (input == null) {
                 throw new IllegalStateException("Missing test resource: test-data/table.json");

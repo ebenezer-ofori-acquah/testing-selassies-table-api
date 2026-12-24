@@ -3,7 +3,7 @@ package com.selassies.table.tests;
 import com.selassies.table.config.TestConfig;
 import com.selassies.table.config.SanitizedAllureAttachmentExtension;
 import com.selassies.table.config.SanitizedAllureExchangeFilter;
-import com.selassies.table.data.TableTestData;
+import com.selassies.table.data.TableRequestBody;
 import io.restassured.RestAssured;
 import io.restassured.response.Response;
 import org.junit.jupiter.api.AfterEach;
@@ -126,7 +126,7 @@ class AvailabilityApiTest {
         Response response = given()
                 .contentType("application/json")
                 .header("Idempotency-Key", UUID.randomUUID().toString())
-                .body(TableTestData.validTable(label, seats, "Availability Test Area"))
+                .body(TableRequestBody.validTable(label, seats, "Availability Test Area"))
                 .when()
                 .post("/api/tables");
 

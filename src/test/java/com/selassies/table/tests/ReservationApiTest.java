@@ -3,8 +3,8 @@ package com.selassies.table.tests;
 import com.selassies.table.config.TestConfig;
 import com.selassies.table.config.SanitizedAllureAttachmentExtension;
 import com.selassies.table.config.SanitizedAllureExchangeFilter;
-import com.selassies.table.data.ReservationTestData;
-import com.selassies.table.data.TableTestData;
+import com.selassies.table.data.ReservationRequestBody;
+import com.selassies.table.data.TableRequestBody;
 import io.restassured.RestAssured;
 import io.restassured.response.Response;
 import org.junit.jupiter.api.AfterEach;
@@ -311,7 +311,7 @@ class ReservationApiTest {
         long tableId = createAndTrackTable(4);
         LocalDate date = bookingDate();
         String idempotencyKey = uniqueKey();
-        String originalBody = ReservationTestData.validReservation(
+        String originalBody = ReservationRequestBody.validReservation(
                 tableId, date, DEFAULT_TIME, 2, "Original API Guest");
         long originalReservationId = postReservation(originalBody, idempotencyKey)
                 .then()
@@ -321,7 +321,7 @@ class ReservationApiTest {
                 .getLong("id");
         createdReservationIds.add(originalReservationId);
 
-        String changedBody = ReservationTestData.validReservation(
+        String changedBody = ReservationRequestBody.validReservation(
                 tableId, date, DEFAULT_TIME, 2, "Changed API Guest");
         assertErrorResponse(postReservation(changedBody, idempotencyKey), 409, null);
 
@@ -342,7 +342,7 @@ class ReservationApiTest {
         long tableId = createAndTrackTable(5);
         long reservationId = createAndTrackReservation(tableId, bookingDate(), DEFAULT_TIME, 2);
         LocalDate updatedDate = bookingDate().plusDays(1);
-        String updatedBody = ReservationTestData.validReservation(
+        String updatedBody = ReservationRequestBody.validReservation(
                 tableId, updatedDate, "20:30:00", 4, "Updated API Guest");
 
         given()
@@ -510,7 +510,7 @@ class ReservationApiTest {
         long tableId = given()
                 .contentType("application/json")
                 .header("Idempotency-Key", uniqueKey())
-                .body(TableTestData.validTable(label, seats, "Reservation Test Area"))
+                .body(TableRequestBody.validTable(label, seats, "Reservation Test Area"))
                 .when()
                 .post("/api/tables")
                 .then()
@@ -546,7 +546,7 @@ class ReservationApiTest {
 
     private static String reservationBody(
             long tableId, LocalDate date, String time, int partySize) {
-        return ReservationTestData.validReservation(
+        return ReservationRequestBody.validReservation(
                 tableId, date, time, partySize, "API Test Guest");
     }
 

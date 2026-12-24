@@ -2,7 +2,7 @@ package com.selassies.table.tests;
 
 import com.selassies.table.config.TestConfig;
 import com.selassies.table.config.SanitizedAllureAttachmentExtension;
-import com.selassies.table.data.TableTestData;
+import com.selassies.table.data.TableRequestBody;
 import io.restassured.RestAssured;
 import io.restassured.response.Response;
 import org.junit.jupiter.api.AfterEach;
@@ -119,7 +119,7 @@ class TableApiTest {
     void replaysTableCreationForTheSameKeyAndBodyWithoutCreatingADuplicate() {
         String label = uniqueLabel();
         String key = uniqueKey();
-        String body = TableTestData.validTable(label, 4, "Patio");
+        String body = TableRequestBody.validTable(label, 4, "Patio");
 
         Response first = postTable(body, key);
         long tableId = first.jsonPath().getLong("id");
@@ -153,7 +153,7 @@ class TableApiTest {
         createdTableIds.add(created.jsonPath().getLong("id"));
 
         assertErrorResponse(
-                postTable(TableTestData.validTable(uniqueLabel(), 5, "Main Hall"), key),
+                postTable(TableRequestBody.validTable(uniqueLabel(), 5, "Main Hall"), key),
                 409,
                 null);
     }
@@ -171,7 +171,7 @@ class TableApiTest {
         assertErrorResponse(
                 given()
                         .contentType("application/json")
-                        .body(TableTestData.validTable(uniqueLabel(), 4, "Patio"))
+                        .body(TableRequestBody.validTable(uniqueLabel(), 4, "Patio"))
                         .when()
                         .post("/api/tables"),
                 400,
@@ -199,7 +199,7 @@ class TableApiTest {
 
         given()
                 .contentType("application/json")
-                .body(TableTestData.validTable(updatedLabel, 6, "Main Hall"))
+                .body(TableRequestBody.validTable(updatedLabel, 6, "Main Hall"))
                 .when()
                 .put("/api/tables/{id}", tableId)
                 .then()
@@ -216,7 +216,7 @@ class TableApiTest {
         assertErrorResponse(
                 given()
                         .contentType("application/json")
-                        .body(TableTestData.validTable(uniqueLabel(), 4, "Patio"))
+                        .body(TableRequestBody.validTable(uniqueLabel(), 4, "Patio"))
                         .when()
                         .put("/api/tables/{id}", Long.MAX_VALUE),
                 404,
@@ -232,7 +232,7 @@ class TableApiTest {
         assertErrorResponse(
                 given()
                         .contentType("application/json")
-                        .body(TableTestData.validTable(uniqueLabel(), 3, "Patio"))
+                        .body(TableRequestBody.validTable(uniqueLabel(), 3, "Patio"))
                         .when()
                         .put("/api/tables/{id}", tableId),
                 409,
@@ -310,7 +310,7 @@ class TableApiTest {
     }
 
     private static Response createTable(String label, int seats, String area, String key) {
-        return postTable(TableTestData.validTable(label, seats, area), key);
+        return postTable(TableRequestBody.validTable(label, seats, area), key);
     }
 
     private static Response postTable(String body, String key) {
